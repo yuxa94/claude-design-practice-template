@@ -4,6 +4,7 @@
 사용
   python3 tools/site_boundary.py            # 대지 경계 + (층이 없으면) 1층 외곽선 시작안
   python3 tools/site_boundary.py --no-floor # 대지 경계만
+  python3 tools/site_boundary.py --force    # 편집기에서 직접 그린 경계도 조사 자료로 덮어씀
 
 - 조닝 파일(zoning/<SLUG>_zoning.json)이 이미 있으면 층·구역·요청은 그대로 두고 대지 정보만 바꿉니다.
 - 1층 외곽선 시작안은 건축한계선 안쪽, 대지 안에 들어가는 건폐율 60% 이하 직사각형입니다.
@@ -42,7 +43,13 @@ def main():
         shutil.copy(ZFILE, os.path.join(HIST, datetime.datetime.now().strftime('%Y%m%d-%H%M%S') + '_before_site.json'))
     else:
         doc = {'schema': 'sangbong-zoning/1', 'floors': [], 'comments': []}
+    manual = (doc.get('site') or {}).get('source') == 'manual'
+    if manual and '--force' not in sys.argv:
+        # 편집기 ⌖ 대지 경계 도구로 직접 그린 경계는 덮어쓰지 않음 (바꾸려면 --force)
+        print('대지 경계: 편집기에서 직접 그린 경계가 있어 그대로 둡니다 (조사 자료로 바꾸려면 --force)')
     for k in ('project', 'frame', 'site', 'params', 'context'):
+        if k == 'site' and manual and '--force' not in sys.argv:
+            continue
         doc[k] = g[k]
     doc['updated'] = now
     prog = CONF.get('program', {})
@@ -55,9 +62,9 @@ def main():
     os.makedirs(os.path.dirname(ZFILE), exist_ok=True)
     json.dump(doc, open(ZFILE, 'w', encoding='utf-8'), ensure_ascii=False)
 
-    site_a = area(g['site']['uv'])
+    site_a = area(doc['site']['uv'])
     off = CONF.get('siteAreaOfficial') or site_a
-    print('대지 경계: 꼭짓점 %d개 · 도면 면적 %.1f㎡ (공부 %.1f㎡)' % (len(g['site']['uv']), site_a, off))
+    print('대지 경계: 꼭짓점 %d개 · 도면 면적 %.1f㎡ (공부 %.1f㎡)' % (len(doc['site']['uv']), site_a, off))
     print('건축한계선: %s 쪽 %sm (조닝 좌표 v=0)' % (CONF.get('frontRoad', {}).get('name', '정면 도로'), CONF.get('frontRoad', {}).get('setback', '?')))
     for f in doc['floors']:
         a = area(f['outline']) if f.get('outline') else 0

@@ -1741,11 +1741,11 @@ def main():
                 u = next((u for u in fl['units'] if u['name'] == c.get('unit')), None)
                 if u is not None:
                     u['issues'] = u['issues'] + ['⚡ ' + c['msg'].split(': ', 1)[-1]]
-    doc = {'schema': SCHEMA, 'generated': now, 'source': {'zoning': os.path.relpath(ZFILE, ROOT), 'zoningUpdated': zdoc.get('updated')},
+    doc = {'schema': SCHEMA, 'generated': now, 'source': {'zoning': os.path.relpath(ZFILE, ROOT).replace(os.sep, '/'), 'zoningUpdated': zdoc.get('updated')},
            'project': zdoc['project'], 'frame': zdoc['frame'], 'site': zdoc['site'], 'context': zdoc.get('context', {}),
            'wallTypes': {k: dict({'t': v[0], 'label': v[1]}, **WALL_LAYERS.get(k, {})) for k, v in WALL.items()},
            'details': {'walls': 'details/walls.json', 'doors': 'details/doors.json', 'windows': 'details/windows.json'},
-           'contextFile': (lambda p: os.path.relpath(p, ROOT) if os.path.exists(p) else None)(os.path.join(ROOT, 'site', os.path.basename(PFILE).replace('_plan.json', '_context.json'))),
+           'contextFile': (lambda p: os.path.relpath(p, ROOT).replace(os.sep, '/') if os.path.exists(p) else None)(os.path.join(ROOT, 'site', os.path.basename(PFILE).replace('_plan.json', '_context.json'))),
            'floors': floors, 'issues': allissues, 'types': tl, 'typeEdits': EDITS, 'conflicts': conflicts, 'conflictAck': sorted(ack & {c['id'] for c in conflicts}),
            'disciplineInputs': DIN, 'disciplines': {'fire': {'params': fire_params, 'summary': fire_summary(floors)},
                            'mep': dict(mep_bld, params=mep_params), 'struct': dict(struct_bld, params=struct_params)},

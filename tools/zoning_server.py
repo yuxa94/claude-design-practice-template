@@ -132,7 +132,9 @@ def build_summary():
 
 
 def regen():
-    r = subprocess.run([sys.executable, GEN], cwd=ROOT, capture_output=True, text=True, timeout=120)
+    # 자식 출력 인코딩을 UTF-8로 고정 (Windows cp949·PYTHONIOENCODING 차이로 출력이 None이 되는 문제 방지)
+    env = dict(os.environ, PYTHONIOENCODING='utf-8')
+    r = subprocess.run([sys.executable, GEN], cwd=ROOT, capture_output=True, encoding='utf-8', errors='replace', env=env, timeout=120)
     if r.returncode != 0:
         raise RuntimeError((r.stderr or r.stdout).strip().splitlines()[-1] if (r.stderr or r.stdout) else 'gen_plan 실패')
     return r.stdout.strip()
@@ -366,6 +368,9 @@ class Handler(SimpleHTTPRequestHandler):
         try:
             body = json.loads(self.rfile.read(n).decode('utf-8')) if n else {}
             with _regen_lock:
+                if path == '/api/plan/regen' and not os.path.exists(PFILE):
+                    # 첫 생성 (3단계): 계획설계 파일이 아직 없으면 바로 생성
+                    return self._json(200, {'ok': True, 'log': regen()})
                 with open(PFILE, encoding='utf-8') as f:
                     doc = json.load(f)
                 hist = DOCS['/api/plan'][2]
