@@ -305,19 +305,48 @@ const HTTP=location.protocol.startsWith('http');
 let saveTimer=null;
 function setSave(cls,txt){ $('save').className='save '+cls; $('saveTxt').textContent=txt; }
 function scheduleSave(){ setSave('pending','저장 대기…'); clearTimeout(saveTimer); saveTimer=setTimeout(saveNow,700); }
+/* 바깥 변경 감지: Claude(API)·스크립트가 조닝 파일을 바꾸면 이 화면의 오래된 내용으로 덮어쓰지 않고 다시 불러옴 */
+let srvMtime=null, saving=false, ptrDown=false;
+addEventListener('pointerdown',()=>{ptrDown=true;},true); addEventListener('pointerup',()=>{ptrDown=false;},true); addEventListener('pointercancel',()=>{ptrDown=false;},true);
+const sameMt=(a,b)=>a!=null&&b!=null&&Math.abs(Number(a)-Number(b))<1e-6;
+async function serverMtime(){ try{ const st=await (await fetch('/api/status',{cache:'no-store'})).json(); return st.zoningMtime??null; }catch(e){ return undefined; } }
+async function reloadFromServer(msg){
+  const r=await fetch('/api/zoning',{cache:'no-store'}); if(r.status!==200) return false;
+  const d=await r.json(); if(!d||d.schema!==DEFAULT.schema) return false;
+  const fid=F()&&F().id; doc=d; srvMtime=r.headers.get('X-File-Mtime'); undo=[]; redo=[];
+  const qi=doc.floors.findIndex(f=>f.id===fid); cur=qi>=0?qi:Math.min(cur,doc.floors.length-1);
+  try{ localStorage.setItem(LSKEY,JSON.stringify(doc,null,1)); }catch(e){}
+  pruneSel(); renderAll(); setSave('ok',msg); return true;
+}
+setInterval(async()=>{
+  if(!HTTP||srvMtime==null||saving||saveTimer||ptrDown||siteDraw) return;   /* 대지 경계 그리는 중에도 기다림 */
+  const ae=document.activeElement; if(ae&&/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)) return;   /* 입력 중에는 기다림 */
+  const m=await serverMtime(); if(m===undefined||m==null||sameMt(m,srvMtime)||saving||saveTimer) return;
+  await reloadFromServer('Claude가 바꾼 내용 불러옴 '+new Date().toLocaleTimeString('ko-KR',{hour12:false}));
+},3000);
 async function saveNow(){
+  saveTimer=null; saving=true;
+  try{
+  if(HTTP&&srvMtime!=null){
+    const m=await serverMtime();
+    if(m!==undefined&&m!=null&&!sameMt(m,srvMtime)){   /* 그사이 서버 파일이 바뀜 → 덮어쓰지 않음 */
+      if(await reloadFromServer('⚠ Claude가 먼저 파일을 바꿔 다시 불러왔습니다 — 방금 편집은 다시 해 주세요')) return;
+    }
+  }
   const body=JSON.stringify(doc,null,1);
   try{ localStorage.setItem(LSKEY,body); }catch(e){}
   if(HTTP){
     try{ const r=await fetch('/api/zoning',{method:'POST',headers:{'Content-Type':'application/json'},body}); const j=await r.json(); if(!r.ok||!j.ok) throw new Error(j.error||r.status);
+      if(j.mtime!=null) srvMtime=j.mtime;
       setSave('ok','저장됨 '+new Date().toLocaleTimeString('ko-KR',{hour12:false})+' · '+j.path); return; }
     catch(e){ setSave('err','서버 저장 실패 — '+e.message); return; }
   }
+  } finally { saving=false; }
   setSave('pending','파일로 열림 — 서버 저장 안 됨 (JSON 내보내기 사용)');
 }
 async function loadFromServer(){
   if(!HTTP) { setSave('pending','파일로 열림 — 서버 저장 안 됨'); return; }
-  try{ const r=await fetch('/api/zoning'); if(r.status===200){ const d=await r.json(); if(d&&d.schema===DEFAULT.schema){ doc=d; cur=Math.min(cur,doc.floors.length-1); { const q=new URLSearchParams(location.search).get('floor'); const qi=q?doc.floors.findIndex(f=>f.id===q):-1; if(qi>=0) cur=qi; }  /* 실습: ?floor=4F 로 그 층 열기 */ pruneSel(); setSave('ok','서버 파일 불러옴'); renderAll({fit:true}); return; } }
+  try{ const r=await fetch('/api/zoning'); if(r.status===200){ const d=await r.json(); if(d&&d.schema===DEFAULT.schema){ doc=d; srvMtime=r.headers.get('X-File-Mtime'); cur=Math.min(cur,doc.floors.length-1); { const q=new URLSearchParams(location.search).get('floor'); const qi=q?doc.floors.findIndex(f=>f.id===q):-1; if(qi>=0) cur=qi; }  /* 실습: ?floor=4F 로 그 층 열기 */ pruneSel(); setSave('ok','서버 파일 불러옴'); renderAll({fit:true}); return; } }
     setSave('pending','서버에 저장된 파일 없음 — 첫 저장 중'); saveNow(); }
   catch(e){ setSave('err','서버 연결 실패'); }
 }
@@ -910,7 +939,7 @@ function totals(){
       T.gfa+=s.area; T.farGfa+=s.area-park; T.parkAbove+=park; T.openRamp+=open; T.maxCov=Math.max(T.maxCov,s.area-open); T.H+=f.height; T.floorsAbove++; } else T.floorsBelow++;
     T.units+=s.units; T.unitArea+=s.unitArea; for(const k in s.byUnit) T.byUnit[k]=(T.byUnit[k]||0)+s.byUnit[k]; T.stalls+=s.stalls;
     if(f.level>0){ T.retail+=(s.byType.retail||0); T.pub+=(s.byType.public||0); } for(const k in s.byType) T.byType[k]=(T.byType[k]||0)+s.byType[k]; });
-  T.far=T.farGfa/site*100; T.cov=T.maxCov/site*100; T.nonRes=(T.retail+T.pub)/T.gfa*100;
+  T.far=T.farGfa/site*100; T.cov=T.maxCov/site*100; T.nonRes=T.gfa>0?(T.retail+T.pub)/T.gfa*100:0;
   T.reqPark=Math.ceil(T.units*P.parkingPerUnit + T.retail/P.retailM2PerStall);
   return T;
 }

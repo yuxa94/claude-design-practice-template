@@ -172,6 +172,10 @@ class Handler(SimpleHTTPRequestHandler):
             return self._json(200, build_summary())
         if path == '/api/status':
             st = {'ok': True, 'regenerating': _auto['busy'], 'lastAuto': _auto['last'], 'autoError': _auto['err']}
+            if os.path.exists(ZFILE):  # 편집기가 바깥 변경(Claude·스크립트)을 알아채는 기준
+                st['zoningMtime'] = os.path.getmtime(ZFILE)
+            if os.path.exists(PFILE):  # 계획설계 페이지가 요청 답글(완료 표시)을 알아채는 기준
+                st['planMtime'] = os.path.getmtime(PFILE)
             try:
                 with open(ZFILE, encoding='utf-8') as f:
                     st['zoningUpdated'] = json.load(f).get('updated')
@@ -192,6 +196,7 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_header('Content-Type', 'application/json; charset=utf-8')
             self.send_header('Cache-Control', 'no-store')
             self.send_header('Content-Length', str(len(body)))
+            self.send_header('X-File-Mtime', repr(os.path.getmtime(fpath)))
             self.end_headers()
             self.wfile.write(body)
             return
@@ -238,7 +243,8 @@ class Handler(SimpleHTTPRequestHandler):
                 os.remove(old)
         if path == '/api/zoning':
             schedule_auto_regen()
-        return self._json(200, {'ok': True, 'path': os.path.relpath(fpath, ROOT), 'saved': time.strftime('%H:%M:%S')})
+        return self._json(200, {'ok': True, 'path': os.path.relpath(fpath, ROOT).replace(os.sep, '/'), 'saved': time.strftime('%H:%M:%S'),
+                                'mtime': os.path.getmtime(fpath)})
 
 
     def save_requests(self):
@@ -358,7 +364,7 @@ class Handler(SimpleHTTPRequestHandler):
                 with open(tmp, 'w', encoding='utf-8') as f:
                     json.dump(doc, f, ensure_ascii=False, separators=(',', ':'))
                 os.replace(tmp, PFILE)
-            return self._json(200, {'ok': True, 'path': os.path.relpath(PFILE, ROOT), 'generated': doc.get('generated')})
+            return self._json(200, {'ok': True, 'path': os.path.relpath(PFILE, ROOT).replace(os.sep, '/'), 'generated': doc.get('generated')})
         except Exception as e:
             return self._json(400, {'ok': False, 'error': str(e)})
 

@@ -26,11 +26,17 @@
    - `GET /api/zoning` 으로 읽고 `comments` 중 `status`가 `done`이 아닌 것을 처리 (대상은 `targets[].floor/zoneId`)
    - 수정한 문서 전체를 `POST /api/zoning` 으로 저장 (서버가 history에 버전을 남김). 처리한 요청은 `status:'done'`, `reply`(무엇을 바꿨는지 한두 문장), `resolvedAt` 기록
    - 건폐율 60%·용적률 960%·최고높이 80m·주차·비주거 10~20%·모든 세대 창 확보를 지키고, 어긋나면 이유를 답글에 씀
+   - 저장할 때 `updated` 를 지금 시각으로 바꿈. 열려 있는 편집기는 파일이 바뀐 것을 몇 초 안에 알아채고 다시 불러옴 (새로고침 안내는 필요 없음)
 3. **계획설계 만들기** (“계획설계 만들어줘”) → 서버가 켜져 있으면 `POST /api/plan/regen`, 아니면 `python3 tools/gen_plan.py`. 처음 생성은 이 요청으로만 합니다(그 뒤로는 조닝 저장 시 자동 재생성). 실·벽·문·창 개수, 세대 수, 이슈 수를 보고.
 4. **실 디테일** — 교육생이 계획설계 페이지에서 벽·문·창·실을 고르고 요청을 남깁니다. “계획설계 요청 반영해줘”라고 하면
    - `plan.json` 의 `comments` 중 열린 것을 처리. 세대 안 실 배치·문 위치는 같은 타입 전체에 반영되도록 `typeEdits` 로 (`POST /api/plan/typeedit`), 모든 세대에 공통인 크기·사양은 `details/*.json` 을 고친 뒤 다시 생성, 생성 규칙 자체는 `tools/gen_plan.py`
    - 처리 결과는 `POST /api/plan/comments` 로 `status:'done'`·`reply` 저장 (파일을 직접 덮어쓰지 않음). `typeEdits` 를 절대 지우지 않음
 5. **법규·인허가** — 교육생이 법규인허가 페이지를 열면 판정이 자동 계산되어 `legal.json` 의 `summary` 에 저장됩니다. “법규 검토 정리해줘”라고 하면 `summary.items`(부적합·확인 필요·절차)와 `reference/` 검토서를 읽고 `legal/상봉동_116-49_검토메모.md` 에 항목별로 “현재 값 / 기준 / 고칠 방법(조닝·계획설계·협의 중 어디서)”을 정리. 판정 수정은 하지 말고 사람이 정하도록 남김.
+
+## 화면 아래 요청 바 (모든 페이지 공통)
+객체를 고르지 않고 화면 아래 가운데 요청 바에 쓴 요청은 `requests/requests.json` 에 저장됩니다 (`page` = zoning·plan·legal·hub).
+“요청 반영해줘”라고 하면 해당 단계의 `comments` 와 함께 `GET /api/requests` 의 `status`가 `done`이 아닌 것도 처리하고,
+`POST /api/requests` 에 `{op:'update', id, patch:{status:'done', reply, resolvedAt}}` 로 결과를 남깁니다.
 
 ## 늦은 교육생 따라잡기
 “완성본 step-N으로 맞춰줘”라고 하면:
@@ -43,4 +49,5 @@
 - `site/`·`reference/` 원본과 `history/` 는 고치거나 지우지 않음
 - 부적합 판정을 임의로 “적합”으로 바꾸지 않음 — 설계로 고치거나 사람 판단으로 남김
 - git 커밋은 교육생이 “커밋해줘”라고 할 때만. 메시지는 `step-N: 한 일` 형식 (예: `step-2: 조닝 — 3~16층 세대 배치`)
+  - `git config user.email` 이 비어 있으면(처음 쓰는 PC) 커밋이 실패합니다. 교육생에게 이름·이메일을 물어 이 폴더에만 `git config user.name "…"`·`git config user.email "…"` 로 설정한 뒤 커밋
 - 단계가 끝나면 교육생이 직접 확인할 조작 순서를 2~3줄로 알려 주기

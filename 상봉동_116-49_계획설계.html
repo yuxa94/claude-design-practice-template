@@ -289,9 +289,10 @@ async function load(){
   $('loading').remove(); doc.comments=doc.comments||[];
   cur=Math.max(0,doc.floors.findIndex(f=>f.id==='4F'));
   setSave('ok','불러옴 · '+new Date(doc.generated).toLocaleString('ko-KR',{hour12:false}));
-  $('genInfo').innerHTML=`조닝(${new Date(doc.source.zoningUpdated).toLocaleString('ko-KR',{hour12:false})})으로 생성 · ${new Date(doc.generated).toLocaleString('ko-KR',{hour12:false})}<br>벽 ${doc.floors.reduce((a,f)=>a+f.walls.length,0)} · 문 ${count('door')} · 창 ${count('window')} · 계단 ${doc.floors.reduce((a,f)=>a+f.stairs.length,0)} · 승강기 ${doc.floors.reduce((a,f)=>a+f.elevators.length,0)}<br>타입 ${(doc.types||[]).length}개 (편집 ${(doc.types||[]).filter(t=>t.edited).length}).<br>조닝을 고친 뒤 Claude에게 “계획설계 다시 생성해줘”라고 하면 요청 코멘트·타입 편집은 유지한 채 다시 만듭니다.`;
+  renderGenInfo();
   renderLegend(); renderLayers(); restorePending(); renderAll({fit:true}); knownConf=new Set((doc.conflicts||[]).map(c=>c.id)); { const n=(doc.conflicts||[]).filter(c=>!c.acked).length; if(n) showBanner(`⚡ 조닝 변경 충돌 <b>${n}건</b>이 확인되지 않았습니다 <button class="btn sm" id="bnGo">세대·이슈에서 보기</button>`,true), $('bnGo').onclick=()=>{ showBanner(''); setTab('sum'); }; } setTimeout(pollStatus,1500);
 }
+function renderGenInfo(){ $('genInfo').innerHTML=`조닝(${new Date(doc.source.zoningUpdated).toLocaleString('ko-KR',{hour12:false})})으로 생성 · ${new Date(doc.generated).toLocaleString('ko-KR',{hour12:false})}<br>벽 ${doc.floors.reduce((a,f)=>a+f.walls.length,0)} · 문 ${count('door')} · 창 ${count('window')} · 계단 ${doc.floors.reduce((a,f)=>a+f.stairs.length,0)} · 승강기 ${doc.floors.reduce((a,f)=>a+f.elevators.length,0)}<br>타입 ${(doc.types||[]).length}개 (편집 ${(doc.types||[]).filter(t=>t.edited).length}).<br>조닝을 고친 뒤 Claude에게 “계획설계 다시 생성해줘”라고 하면 요청 코멘트·타입 편집은 유지한 채 다시 만듭니다.`; }
 const count=k=>doc.floors.reduce((a,f)=>a+f.openings.filter(o=>o.kind===k).length,0);
 let saveTimer=null;
 async function doSave(){ saveTimer=null;
@@ -738,7 +739,7 @@ async function applyType(reset){ reset=reset===true; if(!reset&&!tCheck().ok){ t
     tDraft=null; tDoorDraft=null; tVF=null; tPrev=null; draftChanged(); await reloadDoc(); setSave('ok','적용됨 '+new Date().toLocaleTimeString('ko-KR',{hour12:false})); toast(reset?`${T.code}을 자동 계획안으로 되돌렸습니다`:`${T.code} 수정을 ${T.instances.length}곳에 반영했습니다 (벽·문·창 다시 계산)`); }
   catch(e){ setSave('err','적용 실패 — '+e.message); toast('적용 실패: '+e.message); }
   finally{ tBusy=false; renderTypeTab(); } }
-async function reloadDoc(){ const fid=F().id; const r=await fetch('/api/plan',{cache:'no-store'}); if(!r.ok) throw new Error('다시 불러오기 실패'); doc=await r.json(); doc.comments=doc.comments||[]; const i=floorIdxOf(fid); cur=i<0?0:i; renderAll(); }
+async function reloadDoc(){ const fid=F().id; const r=await fetch('/api/plan',{cache:'no-store'}); if(!r.ok) throw new Error('다시 불러오기 실패'); doc=await r.json(); doc.comments=doc.comments||[]; const i=floorIdxOf(fid); cur=i<0?0:i; renderGenInfo(); renderAll(); }
 function virtFloor(T,src){ const I=T.instances[0]; if(!I) return null; const f=src||doc.floors[floorIdxOf(I.floor)]; if(!f) return null; if(!src) objIn(f.id,'');
   const P=(x,y)=>{ let tt,d; if(I.back==='S'){tt=x-I.x0;d=I.y1-y;} else if(I.back==='N'){tt=x-I.x0;d=y-I.y0;} else if(I.back==='W'){tt=y-I.y0;d=I.x1-x;} else {tt=y-I.y0;d=x-I.x0;} return [r3(I.mirror?I.W-tt:tt),r3(d)]; };
   const RR=o=>{ const a=P(o.x,o.y), b=P(o.x+o.w,o.y+o.h); return Object.assign({},o,{x:Math.min(a[0],b[0]),y:Math.min(a[1],b[1]),w:r3(Math.abs(b[0]-a[0])),h:r3(Math.abs(b[1]-a[1]))}); };
@@ -945,6 +946,7 @@ function bindConflicts(root){ root.querySelectorAll('.cf').forEach(d=>d.onclick=
 function updateConflictBadge(){ if(!doc) return; const n=(doc.conflicts||[]).filter(c=>!c.acked).length; const b=$('tabs').querySelector('[data-t=sum]'); b.innerHTML='세대·이슈'+(n?` <span class="bd bad">⚡${n}</span>`:''); }
 let knownConf=null;
 function showBanner(html,bad){ const b=$('banner'); if(!html){ b.classList.remove('on'); return; } b.innerHTML=html; b.classList.add('on'); b.classList.toggle('bad',!!bad); }
+let planMt=null;
 async function pollStatus(){ if(!doc) return; try{ const st=await (await fetch('/api/status',{cache:'no-store'})).json();
     if(st.regenerating){ showBanner('⏳ 조닝 변경을 계획설계에 반영하는 중…'); return; }
     if(st.planGenerated&&st.planGenerated!==doc.generated){
@@ -953,6 +955,10 @@ async function pollStatus(){ if(!doc) return; try{ const st=await (await fetch('
       if(fresh.length){ showBanner(`⚡ 조닝 변경으로 충돌 <b>${fresh.length}건</b>이 생겼습니다 <button class="btn sm" id="bnGo">세대·이슈에서 보기</button><button class="btn sm" id="bnX">닫기</button>`,true); $('bnGo').onclick=()=>{ showBanner(''); setTab('sum'); }; $('bnX').onclick=()=>showBanner('');
         toast(`조닝 변경 반영 — 충돌 ${fresh.length}건`); try{ if(window.Notification&&Notification.permission==='granted') new Notification('계획설계: 조닝 변경 충돌 '+fresh.length+'건',{body:fresh.map(c=>c.msg).slice(0,3).join('\n')}); }catch(e){} }
       else { showBanner(''); toast('조닝 변경을 계획설계에 반영했습니다 (충돌 없음)'); } return; }
+    /* Claude가 요청에 답(완료·답글)을 달면 계획 파일만 바뀜 → 요청 목록만 새로 불러옴 */
+    if(st.planMtime!=null){ if(planMt!=null&&st.planMtime!==planMt&&!saveTimer){ try{ const d=await (await fetch('/api/plan',{cache:'no-store'})).json(); const srv=d.comments||[], ids=new Set(srv.map(c=>c.id));
+        const merged=srv.concat((doc.comments||[]).filter(c=>!ids.has(c.id)));   /* 아직 저장 안 된 내 요청은 유지 */
+        if(JSON.stringify(merged)!==JSON.stringify(doc.comments)){ doc.comments=merged; renderAll(); } }catch(e){} } planMt=st.planMtime; }
     if(st.zoningUpdated&&doc.source&&st.zoningUpdated!==doc.source.zoningUpdated){ showBanner('조닝이 계획설계보다 새롭습니다 <button class="btn sm primary" id="bnRegen">계획설계 다시 생성</button>'); $('bnRegen').onclick=async()=>{ showBanner('⏳ 다시 생성 중…'); await fetch('/api/plan/regen',{method:'POST'}); pollStatus(); }; return; }
     if(!$('banner').classList.contains('bad')) showBanner('');
   }catch(e){ showBanner('⚠ 로컬 서버(계획설계 저장·재생성)에 연결되지 않습니다. Claude에게 “로컬호스트 다시 띄워줘”라고 하세요. 지금 남기는 요청은 브라우저에 보관했다가 연결되면 저장합니다.',true); } }
